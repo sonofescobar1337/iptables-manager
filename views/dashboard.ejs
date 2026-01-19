@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html class="dark" lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <title>Iptables Firewall Dashboard</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&amp;display=swap"
+        rel="stylesheet" />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+        rel="stylesheet" />
+    <script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#17b0cf",
+                        "background-light": "#f9fafb",
+                        "background-dark": "#0d0f11",
+                        "panel-dark": "#1d1f23",
+                        "border-dark": "#2d3139",
+                        "success-green": "#299929",
+                        "error-red": "#cf2e2e",
+                    },
+                    fontFamily: {
+                        "display": ["Space Grotesk", "sans-serif"]
+                    },
+                    borderRadius: {
+                        "DEFAULT": "0.25rem"
+                    },
+                },
+            },
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Space Grotesk', sans-serif;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #121416;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #2d3139;
+            border-radius: 3px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #17b0cf;
+        }
+    </style>
+</head>
+
+<body class="bg-background-light dark:bg-background-dark text-slate-900 dark:text-slate-100 min-h-screen flex flex-col">
+    <div class="flex flex-1 h-screen overflow-hidden">
+        <!-- Sidebar -->
+        <%- include('partials/sidebar', { activeTable: activeTable, user: user }) %>
+
+            <!-- Main Content -->
+            <main class="flex-1 flex flex-col overflow-hidden">
+                <!-- Top Header -->
+                <header
+                    class="h-16 flex items-center justify-between px-8 border-b border-slate-200 dark:border-border-dark bg-background-light dark:bg-background-dark/50 backdrop-blur-md">
+                    <div class="flex items-center gap-6">
+                        <div class="flex items-center gap-2">
+                            <span class="material-symbols-outlined text-primary text-sm">dns</span>
+                            <span class="text-lg font-bold tracking-tight">satrianet</span>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <div class="relative flex items-center">
+                            <span class="material-symbols-outlined absolute left-3 text-slate-500 text-lg">search</span>
+                            <input
+                                class="bg-panel-dark border border-border-dark rounded-lg pl-10 pr-4 py-1.5 text-sm w-64 focus:ring-1 focus:ring-primary focus:border-primary placeholder:text-slate-600"
+                                placeholder="Search rules..." type="text" />
+                        </div>
+                        <button onclick="window.location.reload()"
+                            class="flex items-center gap-2 px-4 py-1.5 bg-primary text-background-dark rounded-lg text-sm font-bold hover:bg-primary/90 transition-colors">
+                            <span class="material-symbols-outlined text-lg leading-none">refresh</span>
+                            Refresh
+                        </button>
+                    </div>
+                </header>
+
+                <!-- Content Area -->
+                <div class="flex-1 overflow-y-auto custom-scrollbar p-8">
+                    <% if (locals.error) { %>
+                        <div
+                            class="mb-4 bg-red-500/10 border border-red-500/50 text-red-500 px-4 py-3 rounded relative">
+                            <%= error %>
+                        </div>
+                        <% } %>
+
+                            <!-- Table Context Info -->
+                            <div class="mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
+                                <div>
+                                    <h2 class="text-3xl font-bold tracking-tight mb-1">
+                                        <%= pageTitle %>
+                                    </h2>
+                                    <p class="text-slate-500 text-sm">Managing traffic filtering rules and packet
+                                        inspection.</p>
+                                </div>
+                                <div class="flex gap-2">
+                                    <button
+                                        class="flex items-center gap-2 px-4 py-2 border border-border-dark rounded-lg text-sm font-bold hover:bg-white/5 transition-all">
+                                        <span class="material-symbols-outlined text-lg">download</span>
+                                        Export
+                                    </button>
+                                </div>
+                            </div>
+
+                            <% if (!chainNames || chainNames.length===0) { %>
+                                <div class="text-slate-500 italic p-4">No chains found or empty table.</div>
+                                <% } %>
+
+                                    <% if (chainNames && chainNames.length> 0) { %>
+                                        <!-- Tabs -->
+                                        <div
+                                            class="border-b border-border-dark mb-6 flex items-center justify-between overflow-x-auto">
+                                            <div class="flex gap-8" id="chain-tabs">
+                                                <% chainNames.forEach((chain, index)=> { %>
+                                                    <button onclick="switchTab('<%= chain %>')"
+                                                        class="chain-tab pb-4 text-sm font-bold border-b-2 tracking-wide transition-colors <%= index === 0 ? 'border-primary text-primary' : 'border-transparent text-slate-500 hover:text-slate-300' %>"
+                                                        data-chain="<%= chain %>">
+                                                        <%= chain %> CHAIN
+                                                    </button>
+                                                    <% }) %>
+                                            </div>
+                                        </div>
+
+                                        <!-- Chain Content -->
+                                        <% chainNames.forEach((chain, index)=> { %>
+                                            <div id="content-<%= chain %>"
+                                                class="chain-content <%= index === 0 ? '' : 'hidden' %>">
+                                                <div class="flex justify-between items-center mb-4">
+                                                    <div class="flex items-center gap-2">
+                                                        <span class="text-xs font-bold text-slate-500 uppercase">Default
+                                                            Policy:</span>
+                                                        <% var policy=chains[chain].policy; var
+                                                            policyColor='bg-slate-700' ; if (policy==='ACCEPT' )
+                                                            policyColor='bg-success-green' ; if (policy==='DROP' )
+                                                            policyColor='bg-error-red' ; %>
+                                                            <span
+                                                                class="text-[10px] font-bold <%= policyColor %> px-2 py-0.5 rounded text-white">
+                                                                <%= policy %>
+                                                            </span>
+                                                    </div>
+                                                    <button onclick="toggleModal('<%= chain %>')"
+                                                        class="flex items-center gap-2 px-5 py-2 bg-primary/10 border border-primary text-primary rounded-lg text-sm font-bold hover:bg-primary hover:text-background-dark transition-all">
+                                                        <span class="material-symbols-outlined text-lg">add</span>
+                                                        Add Rule
+                                                    </button>
+                                                </div>
+
+                                                <div
+                                                    class="rounded-xl border border-border-dark bg-panel-dark overflow-hidden shadow-2xl">
+                                                    <div class="overflow-x-auto">
+                                                        <table class="w-full text-left border-collapse">
+                                                            <thead>
+                                                                <tr class="bg-black/40 border-b border-border-dark">
+                                                                    <th
+                                                                        class="px-6 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-16">
+                                                                        #</th>
+                                                                    <th
+                                                                        class="px-6 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-40">
+                                                                        Target</th>
+                                                                    <th
+                                                                        class="px-6 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-32">
+                                                                        Prot</th>
+                                                                    <th
+                                                                        class="px-6 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-48">
+                                                                        Source</th>
+                                                                    <th
+                                                                        class="px-6 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-48">
+                                                                        Destination</th>
+                                                                    <th
+                                                                        class="px-6 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest">
+                                                                        Options</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody class="divide-y divide-border-dark/50">
+                                                                <% chains[chain].rules.forEach(rule=> { %>
+                                                                    <tr
+                                                                        class="hover:bg-primary/5 transition-colors group cursor-pointer">
+                                                                        <td
+                                                                            class="px-6 py-4 text-sm font-bold text-primary">
+                                                                            <%= rule.num %>
+                                                                        </td>
+                                                                        <td class="px-6 py-4">
+                                                                            <% var
+                                                                                badgeClass='bg-slate-800 text-slate-300 border-slate-700'
+                                                                                ; if (rule.target==='ACCEPT' )
+                                                                                badgeClass='bg-success-green/20 text-success-green border-success-green/30'
+                                                                                ; if (rule.target==='DROP' )
+                                                                                badgeClass='bg-error-red/20 text-error-red border-error-red/30'
+                                                                                ; if (rule.target==='REJECT' )
+                                                                                badgeClass='bg-error-red/20 text-error-red border-error-red/30'
+                                                                                ; if (rule.target==='LOG' )
+                                                                                badgeClass='bg-primary/20 text-primary border-primary/30'
+                                                                                ; %>
+                                                                                <span
+                                                                                    class="inline-flex items-center px-2.5 py-1 rounded text-xs font-bold border <%= badgeClass %>">
+                                                                                    <%= rule.target %>
+                                                                                </span>
+                                                                        </td>
+                                                                        <td
+                                                                            class="px-6 py-4 text-sm text-slate-400 font-mono">
+                                                                            <%= rule.prot %>
+                                                                        </td>
+                                                                        <td
+                                                                            class="px-6 py-4 text-sm font-mono text-slate-300">
+                                                                            <%= rule.source %>
+                                                                        </td>
+                                                                        <td
+                                                                            class="px-6 py-4 text-sm font-mono text-slate-300">
+                                                                            <%= rule.destination %>
+                                                                        </td>
+                                                                        <td
+                                                                            class="px-6 py-4 text-sm text-slate-400 font-mono text-xs">
+                                                                            <%= rule.options %>
+                                                                        </td>
+                                                                        <td class="px-6 py-4 text-right">
+                                                                            <button type="button"
+                                                                                onclick="event.stopPropagation(); deleteRule('<%= chain %>', '<%= rule.num %>')"
+                                                                                class="text-slate-500 hover:text-error-red transition-colors"
+                                                                                title="Delete Rule">
+                                                                                <span
+                                                                                    class="material-symbols-outlined text-lg">delete</span>
+                                                                            </button>
+                                                                        </td>
+                                                                    </tr>
+                                                                    <% }); %>
+                                                                        <% if (chains[chain].rules.length===0) { %>
+                                                                            <tr>
+                                                                                <td colspan="7"
+                                                                                    class="px-6 py-8 text-center text-slate-500 text-sm">
+                                                                                    No rules in this chain.</td>
+                                                                            </tr>
+                                                                            <% } %>
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <% }) %>
+                                                <% } %>
+                </div>
+            </main>
+    </div>
+
+    <!-- Add Rule Modal -->
+    <div id="addRuleModal" class="fixed inset-0 z-50 hidden">
+        <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" onclick="toggleModal()"></div>
+        <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-lg">
+            <div class="bg-card-dark border border-input-border rounded-xl shadow-2xl p-6">
+                <!-- Modal Header -->
+                <div class="flex items-center gap-3 mb-6">
+                    <div class="bg-primary/20 p-2 rounded-lg text-primary">
+                        <span class="material-symbols-outlined text-xl">add_moderator</span>
+                    </div>
+                    <div>
+                        <h3 class="text-xl font-bold text-white leading-tight">Add Firewall Rule</h3>
+                        <p class="text-xs text-slate-500 font-medium">Configure traffic filtering parameters</p>
+                    </div>
+                </div>
+
+                <form action="/api/add-rule" method="POST" class="space-y-5" onsubmit="constructRule(event)">
+                    <input type="hidden" name="table" value="<%= activeTable %>">
+                    <input type="hidden" name="chain" id="modalChainInput">
+                    <input type="hidden" name="rule" id="finalRuleInput">
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <!-- Action -->
+                        <div class="space-y-1.5">
+                            <label class="text-xs font-bold text-slate-400 uppercase tracking-wider">Action</label>
+                            <div class="relative">
+                                <span
+                                    class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-lg">gavel</span>
+                                <select id="fieldAction"
+                                    class="w-full bg-[#111718] border border-input-border rounded-lg h-11 pl-10 pr-3 text-white focus:ring-1 focus:ring-primary focus:border-primary outline-none transition-all appearance-none text-sm font-medium">
+                                    <option value="ACCEPT" class="text-success-green font-bold">ACCEPT (Allow)</option>
+                                    <option value="DROP" class="text-error-red font-bold">DROP (Block)</option>
+                                    <option value="REJECT">REJECT</option>
+                                    <option value="LOG">LOG</option>
+                                </select>
+                                <span
+                                    class="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 text-sm pointer-events-none">expand_more</span>
+                            </div>
+                        </div>
+                        <!-- Protocol -->
+                        <div class="space-y-1.5">
+                            <label class="text-xs font-bold text-slate-400 uppercase tracking-wider">Protocol</label>
+                            <div class="relative">
+                                <span
+                                    class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-lg">hub</span>
+                                <select id="fieldProto"
+                                    class="w-full bg-[#111718] border border-input-border rounded-lg h-11 pl-10 pr-3 text-white focus:ring-1 focus:ring-primary focus:border-primary outline-none transition-all appearance-none text-sm font-medium">
+                                    <option value="tcp">TCP</option>
+                                    <option value="udp">UDP</option>
+                                    <option value="icmp">ICMP</option>
+                                    <option value="all">ALL (Any)</option>
+                                </select>
+                                <span
+                                    class="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 text-sm pointer-events-none">expand_more</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <!-- Source IP -->
+                        <div class="space-y-1.5">
+                            <label
+                                class="text-xs font-bold text-slate-400 uppercase tracking-wider flex justify-between">
+                                Source IP
+                                <span class="text-[10px] text-slate-500 normal-case font-normal"
+                                    title="CIDR supported">Optional</span>
+                            </label>
+                            <div class="relative">
+                                <span
+                                    class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-lg">public</span>
+                                <input id="fieldSource" type="text" placeholder="e.g. 192.168.1.5"
+                                    class="w-full bg-[#111718] border border-input-border rounded-lg h-11 pl-10 pr-3 text-white focus:ring-1 focus:ring-primary focus:border-primary outline-none transition-all placeholder:text-slate-600 font-mono text-sm">
+                            </div>
+                        </div>
+                        <!-- Port -->
+                        <div class="space-y-1.5">
+                            <label
+                                class="text-xs font-bold text-slate-400 uppercase tracking-wider flex justify-between">
+                                Dest. Port
+                                <span class="text-[10px] text-slate-500 normal-case font-normal">TCP/UDP</span>
+                            </label>
+                            <div class="relative">
+                                <span
+                                    class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-lg">lan</span>
+                                <input id="fieldPort" type="text" placeholder="e.g. 80, 443"
+                                    class="w-full bg-[#111718] border border-input-border rounded-lg h-11 pl-10 pr-3 text-white focus:ring-1 focus:ring-primary focus:border-primary outline-none transition-all placeholder:text-slate-600 font-mono text-sm">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Additional Args -->
+                    <div class="space-y-1.5">
+                        <label class="text-xs font-bold text-slate-400 uppercase tracking-wider flex justify-between">
+                            Advanced Options
+                            <span class="text-[10px] text-slate-500 normal-case font-normal">Flag args</span>
+                        </label>
+                        <div class="relative">
+                            <span
+                                class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-lg">terminal</span>
+                            <input id="fieldExtra" type="text" placeholder="e.g. -m state --state NEW"
+                                class="w-full bg-[#111718] border border-input-border rounded-lg h-11 pl-10 pr-3 text-white focus:ring-1 focus:ring-primary focus:border-primary outline-none transition-all placeholder:text-slate-600 font-mono text-sm">
+                        </div>
+                    </div>
+
+                    <div class="flex justify-end gap-3 mt-8 pt-4 border-t border-border-dark">
+                        <button type="button" onclick="toggleModal()"
+                            class="px-5 py-2.5 rounded-lg text-sm font-bold text-slate-400 hover:text-white hover:bg-white/5 transition-all">Cancel</button>
+                        <button type="submit"
+                            class="px-6 py-2.5 bg-primary text-background-dark rounded-lg text-sm font-bold hover:bg-primary/90 transition-all shadow-[0_0_15px_rgba(23,176,207,0.4)] flex items-center gap-2">
+                            <span class="material-symbols-outlined text-lg">check</span>
+                            Create Rule
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Delete Confirmation Modal -->
+    <div id="deleteRuleModal" class="fixed inset-0 z-50 hidden">
+        <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" onclick="toggleDeleteModal()"></div>
+        <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-sm">
+            <div class="bg-card-dark border border-input-border rounded-xl shadow-2xl p-6 text-center">
+                <div
+                    class="w-12 h-12 rounded-full bg-error-red/20 text-error-red flex items-center justify-center mx-auto mb-4">
+                    <span class="material-symbols-outlined text-2xl">warning</span>
+                </div>
+                <h3 class="text-xl font-bold text-white mb-2">Delete Rule?</h3>
+                <p class="text-slate-400 text-sm mb-6">Are you sure you want to delete <span id="deleteModalRuleInfo"
+                        class="font-mono text-white"></span>? This action cannot be undone.</p>
+
+                <div class="flex justify-center gap-3">
+                    <button type="button" onclick="toggleDeleteModal()"
+                        class="px-4 py-2 rounded-lg text-sm font-bold text-slate-400 hover:text-white hover:bg-white/5 transition-all">Cancel</button>
+                    <button type="button" onclick="confirmDelete()"
+                        class="px-4 py-2 bg-error-red text-white rounded-lg text-sm font-bold hover:bg-error-red/90 transition-all shadow-lg shadow-error-red/20">Delete
+                        Rule</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden Delete Form -->
+    <form id="deleteForm" action="/api/delete-rule" method="POST">
+        <input type="hidden" name="table" value="<%= activeTable %>">
+        <input type="hidden" name="chain" id="deleteChainInput">
+        <input type="hidden" name="ruleNumber" id="deleteRuleNumInput">
+    </form>
+
+    <script>
+        // Check for error query param
+        const urlParams = new URLSearchParams(window.location.search);
+        const errorMsg = urlParams.get('error');
+        if (errorMsg) {
+            alert(errorMsg);
+            // Optional: Remove query param to clean URL
+            window.history.replaceState({}, document.title, window.location.pathname);
+        }
+
+        let currentChain = '<%= chainNames.length > 0 ? chainNames[0] : "" %>';
+
+        function switchTab(chain) {
+            currentChain = chain;
+            // Hide all content
+            document.querySelectorAll('.chain-content').forEach(el => el.classList.add('hidden'));
+            // Show selected content
+            document.getElementById('content-' + chain).classList.remove('hidden');
+
+            // Reset tab styles
+            document.querySelectorAll('.chain-tab').forEach(el => {
+                el.classList.remove('border-primary', 'text-primary');
+                el.classList.add('border-transparent', 'text-slate-500');
+            });
+
+            // Set active tab style
+            const activeTab = document.querySelector(`.chain-tab[data-chain="${chain}"]`);
+            if (activeTab) {
+                activeTab.classList.remove('border-transparent', 'text-slate-500');
+                activeTab.classList.add('border-primary', 'text-primary');
+            }
+        }
+
+        function toggleModal(chain) {
+            const modal = document.getElementById('addRuleModal');
+            if (chain) {
+                document.getElementById('modalChainInput').value = chain;
+                // Reset fields
+                document.getElementById('fieldSource').value = '';
+                document.getElementById('fieldPort').value = '';
+                document.getElementById('fieldExtra').value = '';
+                document.getElementById('fieldProto').value = 'tcp';
+                document.getElementById('fieldAction').value = 'ACCEPT';
+
+                modal.classList.remove('hidden');
+            } else {
+                modal.classList.add('hidden');
+            }
+        }
+
+        function toggleDeleteModal() {
+            document.getElementById('deleteRuleModal').classList.toggle('hidden');
+        }
+
+        function constructRule(e) {
+            // e.preventDefault(); // Let form submit, just populate hidden field first
+
+            const action = document.getElementById('fieldAction').value;
+            const proto = document.getElementById('fieldProto').value;
+            const source = document.getElementById('fieldSource').value.trim();
+            const port = document.getElementById('fieldPort').value.trim();
+            const extra = document.getElementById('fieldExtra').value.trim();
+
+            let ruleParts = [];
+
+            // Protocol
+            if (proto && proto !== 'all') {
+                ruleParts.push(`-p ${proto}`);
+            }
+
+            // Source
+            if (source) {
+                ruleParts.push(`-s ${source}`);
+            }
+
+            // Port (only if proto is tcp/udp)
+            if (port) {
+                ruleParts.push(`--dport ${port}`);
+            }
+
+            // Extra args
+            if (extra) {
+                ruleParts.push(extra);
+            }
+
+            // Action (Target) - should be last usually
+            ruleParts.push(`-j ${action}`);
+
+            const finalRule = ruleParts.join(' ');
+            document.getElementById('finalRuleInput').value = finalRule;
+
+            console.log("Submitting Rule:", finalRule);
+        }
+
+        function deleteRule(chain, num) {
+            console.log('Delete requested for:', chain, num);
+
+            // Populate form
+            const chainInput = document.getElementById('deleteChainInput');
+            const ruleInput = document.getElementById('deleteRuleNumInput');
+
+            if (chainInput && ruleInput) {
+                chainInput.value = chain;
+                ruleInput.value = num;
+
+                // Update Modal Info
+                const infoSpan = document.getElementById('deleteModalRuleInfo');
+                if (infoSpan) infoSpan.innerText = `${chain} #${num}`;
+
+                // Show Modal
+                toggleDeleteModal();
+            } else {
+                console.error('Delete form elements not found!');
+                alert('Error: Could not find delete form data fields.');
+            }
+        }
+
+        function confirmDelete() {
+            const form = document.getElementById('deleteForm');
+            if (form) {
+                form.submit();
+            }
+        }
+    </script>
+</body>
+
+</html>
